@@ -58,6 +58,7 @@
         <button id="clear">Clear</button>
       </div>
       <p class="note">The source is the pipe with the glowing orb, the drain is the open pipe end on the other side. Give each its own square next to the board.</p>
+      <p class="note">Turn every pipe the way it faces in game (click it again to turn it), then the solution shows how far to turn each one.</p>
     </section>
     <section class="panel">
       <h2>2 · Pipes</h2>
@@ -161,7 +162,7 @@ const rustTex = texture(256, 256, (g, s) => {
   grain(g, s, s, .15);
 }, true);
 const slotTex = texture(128, 128, (g, s) => {
-  g.strokeStyle = 'rgba(15,16,10,.35)'; g.lineWidth = 3; g.strokeRect(6, 6, s - 12, s - 12);
+  g.strokeStyle = 'rgba(15,16,10,.5)'; g.lineWidth = 3; g.strokeRect(6, 6, s - 12, s - 12);
 }, true);
 const ring = texture(128, 128, (g, s) => {
   g.strokeStyle = '#5dff7a'; g.lineWidth = 8; g.shadowColor = '#5dff7a'; g.shadowBlur = 12; g.strokeRect(10, 10, s - 20, s - 20);
@@ -176,7 +177,7 @@ const beamTex = texture(64, 256, (g, w, h) => {
 const metal = new THREE.MeshStandardMaterial({ color: 0x8e979c, metalness: .85, roughness: .36 });
 const teal = new THREE.MeshStandardMaterial({ color: 0x3f8f8a, metalness: .7, roughness: .35 });
 const wet = new THREE.MeshStandardMaterial({ color: 0x86bccd, metalness: .75, roughness: .28, emissive: 0x1590c0, emissiveIntensity: .15 });
-const dim = new THREE.MeshStandardMaterial({ color: 0x4a4f52, metalness: .6, roughness: .65 });
+const dim = new THREE.MeshStandardMaterial({ color: 0x5a6064, metalness: .5, roughness: .7, transparent: true, opacity: .35 });
 const orbMat = new THREE.MeshStandardMaterial({ color: 0xe8fbff, emissive: 0x9ff0ff, emissiveIntensity: .5, roughness: .15 });
 const rust = new THREE.MeshStandardMaterial({ map: rustTex, metalness: .35, roughness: .7 });
 
@@ -209,6 +210,7 @@ marker.position.z = .2;
 marker.renderOrder = 2;
 marker.visible = false;
 let slots, frameGeo, pieces = [];
+const marks = new THREE.Group(), labels = new THREE.Group(), planeGeo = new THREE.PlaneGeometry(1, 1);
 
 const cellPos = (r, c) => [c - cols / 2 + .5, rows / 2 - r - .5];
 
@@ -268,7 +270,7 @@ function rustFrame() {
 
 function buildBoard() {
   boardGroup.clear();
-  boardGroup.add(marker, rustFrame());
+  boardGroup.add(marker, marks, labels, rustFrame());
   slots?.geometry.dispose();
   slotTex.repeat.set(cols, rows);
   slots = new THREE.Mesh(new THREE.PlaneGeometry(cols, rows), new THREE.MeshBasicMaterial({ map: slotTex, transparent: true, depthWrite: false }));
@@ -276,7 +278,43 @@ function buildBoard() {
   boardGroup.add(slots);
   pieces = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) pieces.push(makeCell(r, c));
+  buildLabels();
   frame();
+}
+// Number the rows and columns that hold pipes, so a solution can be read off square by square.
+const numMats = {};
+function numLabel(n, x, y) {
+  numMats[n] ??= new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, map: texture(64, 64, (g, s) => {
+    g.font = '700 38px Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 6; g.strokeStyle = 'rgba(10,10,6,.85)'; g.strokeText(n, s / 2, s / 2 + 2);
+    g.fillStyle = '#efe6cc'; g.fillText(n, s / 2, s / 2 + 2);
+  }) });
+  const m = new THREE.Mesh(planeGeo, numMats[n]);
+  m.scale.setScalar(.42);
+  m.position.set(x, y, -.1);
+  return m;
+}
+function buildLabels() {
+  labels.clear();
+  const pipe = x => 'LTI'.includes(x.t);
+  let n = 0;
+  board.forEach((row, r) => { if (row.some(pipe)) labels.add(numLabel(++n, -cols / 2 - .32, cellPos(r, 0)[1])); });
+  n = 0;
+  for (let c = 0; c < cols; c++) if (board.some(row => pipe(row[c]))) labels.add(numLabel(++n, cellPos(0, c)[0], rows / 2 + .3));
+}
+// Gold frame + "↻n" on a pipe that needs n quarter turns clockwise.
+const badgeMats = {};
+function badge(r, c, n) {
+  badgeMats[n] ??= new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, map: texture(128, 128, (g, s) => {
+    g.strokeStyle = 'rgba(255,205,96,.9)'; g.lineWidth = 5; g.strokeRect(8, 8, s - 16, s - 16);
+    g.fillStyle = '#ffcd60'; g.beginPath(); g.roundRect(s - 66, 4, 62, 36, 18); g.fill();
+    g.fillStyle = '#2a1600'; g.font = '800 26px Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('↻' + n, s - 35, 23);
+  }) });
+  const m = new THREE.Mesh(planeGeo, badgeMats[n]);
+  m.position.set(...cellPos(r, c), .24);
+  m.renderOrder = 3;
+  return m;
 }
 function makeCell(r, c) {
   const { t, k } = board[r][c];
@@ -295,13 +333,13 @@ function refreshCell(r, c) {
 function frame() {
   const fit = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2;
   const d = Math.max((rows + 2.4) / fit, (cols + 3.4) / (fit * camera.aspect)) + 1;
-  camera.position.set(d * .1, d * .06, d);
+  camera.position.set(0, d * .03, d);
   controls.target.set(0, 0, 0);
   controls.update();
 }
 
 // ---------- solution ----------
-const setMats = (g, from, to) => g.traverse(o => { if (o.isMesh && o.userData.base === from) o.material = to; });
+const setMats = (g, from, to) => g.traverse(o => { if (o.isMesh && o.material === from) o.material = to, o.castShadow = to !== dim; });
 
 function showSolution(masks) {
   clearSolution();
@@ -315,16 +353,17 @@ function showSolution(masks) {
       if ((masks[r][c] >> d) & 1 && !dist.has(j)) dist.set(j, dist.get(i) + 1), queue.push(j);
     }
   }
-  let last = 0;
-  board.forEach((row, r) => row.forEach(({ t }, c) => {
+  let last = 0, toTurn = 0;
+  board.forEach((row, r) => row.forEach(({ t, k }, c) => {
     const g = pieces[r * cols + c], mask = masks[r][c];
     if (!g) return;
     if (mask < 0) return setMats(g, metal, dim);
-    let k = 0;
-    for (let m = SHAPES[t]; m !== mask; m = turn(m)) k++;
-    // Turn the short way round from where the pipe is now.
-    const a = -k * Math.PI / 2;
-    g.userData.angle = a + Math.round((g.rotation.z - a) / (2 * Math.PI)) * 2 * Math.PI;
+    // Quarter turns clockwise from where the pipe starts: played as the animation and shown on a badge.
+    let m = SHAPES[t], n = 0;
+    for (let i = 0; i < k; i++) m = turn(m);
+    for (; m !== mask; m = turn(m)) n++;
+    g.userData.angle -= n * Math.PI / 2;
+    if (n && 'LTI'.includes(t)) toTurn++, marks.add(badge(r, c, n));
     g.userData.wetAt = now + 450 + dist.get(r * cols + c) * 90;
     last = Math.max(last, g.userData.wetAt);
   }));
@@ -332,9 +371,11 @@ function showSolution(masks) {
   beam.position.set(x, y, 0);
   orbLight.position.set(x, y, .6);
   solution = { beamAt: last + 150 };
+  return toTurn;
 }
 function clearSolution() {
   solution = null;
+  marks.clear();
   beam.visible = false;
   orbLight.intensity = 0;
   orbMat.emissiveIntensity = .5;
@@ -376,6 +417,7 @@ function apply({ r, c }, dragging) {
   }
   clearSolution();
   refreshCell(r, c);
+  buildLabels();
 }
 function moveMarker(at) {
   cursor = at;
@@ -480,12 +522,13 @@ $('#solve').addEventListener('click', () => {
   $('#status').textContent = 'Solving…';
   setTimeout(() => { // let "Solving…" paint before the search blocks the page
     const res = solvePipes(board.map(row => row.map(x => x.t)), 4000);
-    if (res.status === 'solved') showSolution(res.masks);
+    const toTurn = res.status === 'solved' && showSolution(res.masks);
     const used = res.masks?.flat().filter((m, i) => m >= 0 && 'LTI'.includes(board.flat()[i].t)).length;
     const spare = board.flat().filter(x => 'LTI'.includes(x.t)).length - used;
     $('#status').innerHTML = {
-      solved: `<span class="ok">Solved. The water runs through ${used} pipe${used === 1 ? '' : 's'}.</span>` +
-        (spare ? ` The ${spare} dark ${spare > 1 ? 'pipes carry' : 'pipe carries'} no water, so leave ${spare > 1 ? 'them' : 'it'} as ${spare > 1 ? 'they are' : 'it is'}.` : ''),
+      solved: `<span class="ok">Solved. The water runs through ${used} pipe${used === 1 ? '' : 's'}.</span> ` +
+        (toTurn ? `Turn the ${toTurn} marked in gold: <b>↻2</b> means two quarter turns clockwise.` : 'Every pipe already faces the right way.') +
+        (spare ? ` The ${spare} see-through ${spare > 1 ? 'pipes carry' : 'pipe carries'} no water, so leave ${spare > 1 ? 'them' : 'it'} alone.` : ''),
       none: '<span class="bad">No leak-free layout exists. Check the board against the game, especially where the source and drain sit.</span>',
       timeout: '<span class="bad">Gave up after 4 seconds. This board is probably not solvable.</span>',
       invalid: `<span class="bad">${res.message}</span>`,
