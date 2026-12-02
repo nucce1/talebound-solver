@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talebound Block Puzzle Solver</title>
+<meta name="description" content="Solve the Talebound tetromino block puzzle from World of Warcraft. Paint the board, set your pieces and get a 3D solution.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='1' width='6' height='6' rx='1' fill='%23ff2b3d'/><rect x='9' y='1' width='6' height='6' rx='1' fill='%23ff2b3d'/><rect x='5' y='9' width='6' height='6' rx='1' fill='%23c8102e'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+  :root {
+    --gold: #e9c46a; --gold-dim: #8a6a32; --ink: #eadfcd; --muted: #a99bb0;
+    --crimson: #ff2b3d; --panel: #1a1121; --edge: #3b2a44;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--ink); font: 15px/1.5 Inter, system-ui, sans-serif;
+    background: radial-gradient(ellipse at 50% -10%, #4a2a5e 0%, #20122b 45%, #0b0610 100%) fixed;
+  }
+  header { max-width: 1400px; margin: 0 auto; padding: 28px 24px 8px; }
+  h1 {
+    margin: 0; font: 800 clamp(26px, 4vw, 42px)/1.1 Cinzel, Georgia, serif; letter-spacing: .02em;
+    background: linear-gradient(#fff1c4, #e9c46a 45%, #a8742a); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 2px 0 #2a1406) drop-shadow(0 0 18px rgba(233, 196, 106, .25));
+  }
+  header p { margin: 6px 0 0; color: var(--muted); max-width: 70ch; }
+  main {
+    max-width: 1400px; margin: 0 auto; padding: 16px 24px 24px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start;
+  }
+  .frame {
+    position: relative; border-radius: 14px; padding: 3px;
+    background: linear-gradient(160deg, #c9a253, #5b3f1c 40%, #3a2816 60%, #b88f45);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .6), 0 0 40px rgba(120, 40, 160, .25);
+  }
+  #stage { position: relative; height: min(78vh, 760px); min-height: 420px; border-radius: 11px; overflow: hidden; background: #140a1c; }
+  #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+  #stage canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--gold); }
+  .hint {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); pointer-events: none;
+    padding: 6px 14px; border-radius: 999px; font-size: 13px; color: #d9cbe0; width: max-content; max-width: 92%; text-align: center;
+    background: rgba(12, 6, 18, .7); border: 1px solid rgba(233, 196, 106, .25); backdrop-filter: blur(4px);
+  }
+  aside { display: grid; gap: 16px; }
+  .panel {
+    border-radius: 12px; padding: 16px 18px 18px; border: 1px solid var(--edge);
+    background: linear-gradient(180deg, #23172c, var(--panel));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), inset 0 0 0 1px rgba(233, 196, 106, .08), 0 10px 30px rgba(0, 0, 0, .4);
+  }
+  h2 {
+    margin: 0 0 12px; font: 600 15px Cinzel, Georgia, serif; letter-spacing: .12em; text-transform: uppercase; color: var(--gold);
+    display: flex; align-items: center; gap: 10px;
+  }
+  h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--gold-dim), transparent); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+  input[type=number] {
+    width: 58px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--edge); background: #0f0914; color: var(--ink); font: inherit;
+  }
+  button {
+    font: 600 13px Inter, sans-serif; color: var(--ink); cursor: pointer; padding: 7px 12px; border-radius: 8px;
+    border: 1px solid #4a3654; background: linear-gradient(#34243d, #241829);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 2px 0 #0b060e;
+  }
+  button:hover { border-color: var(--gold-dim); }
+  button:active { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+  #pieces { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .piece {
+    display: grid; grid-template-columns: 42px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center;
+    padding: 8px; border-radius: 9px; background: rgba(8, 4, 12, .45); border: 1px solid #2d2035;
+  }
+  .piece .icon { grid-row: span 2; display: grid; grid-template-columns: repeat(3, 10px); grid-auto-rows: 10px; gap: 1px; justify-content: center; }
+  .piece .icon i {
+    border-radius: 2px; background: linear-gradient(#ff7a7a, #c8102e);
+    box-shadow: inset 0 -2px 0 #6e0a1c, 0 0 6px rgba(255, 43, 61, .55);
+  }
+  .piece span { font-size: 13px; font-weight: 600; }
+  .piece .count { display: flex; align-items: center; gap: 6px; }
+  .piece .count button { width: 26px; height: 24px; padding: 0; line-height: 1; }
+  .piece output { min-width: 18px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .piece.off { opacity: .55; }
+  #tally { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+  #tally b { color: var(--ink); }
+  .ok { color: #7fd88f; } .bad { color: #ff8a8a; }
+  #solve {
+    margin-top: 12px; width: 100%; padding: 11px; font: 800 16px Cinzel, Georgia, serif; letter-spacing: .1em; color: #fff3e0;
+    border: 1px solid #ff6b6b; background: linear-gradient(#ff3b4e, #a50e25);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 22px rgba(255, 43, 61, .45), 0 3px 0 #4d0612;
+    text-shadow: 0 1px 0 #5a0715;
+  }
+  #solve:hover { filter: brightness(1.1); }
+  #status { min-height: 1.5em; margin: 10px 0 0; font-size: 14px; }
+  #legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  #legend li {
+    padding: 3px 9px 3px 4px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff;
+    background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1); display: inline-flex; align-items: center; gap: 6px;
+  }
+  #legend li b { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 999px; font-size: 11px; box-shadow: 0 0 8px currentColor; }
+  footer { max-width: 1400px; margin: 0 auto; padding: 0 24px 28px; color: #7d6f86; font-size: 12px; }
+  footer a { color: #b7a3c4; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+    header, main, footer { padding-left: 12px; padding-right: 12px; }
+    #stage { height: 62vh; min-height: 340px; }
+    .hint { font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Talebound Block Puzzle Solver</h1>
+  <p>Paint the board you see in game, set how many of each piece you were given, then press Solve.</p>
+</header>
+<main>
+  <div class="frame">
+    <div id="stage">
+      <canvas tabindex="0" aria-label="Puzzle board. Arrow keys move the cursor, Space paints or erases a square."></canvas>
+      <div class="hint">Click or drag to paint · Right-drag or two fingers to rotate · Scroll to zoom</div>
+    </div>
+  </div>
+  <aside>
+    <section class="panel">
+      <h2>1 · Board</h2>
+      <div class="row">
+        <label>Rows <input id="rows" type="number" min="1" max="10"></label>
+        <label>Columns <input id="cols" type="number" min="1" max="10"></label>
+      </div>
+      <div class="row">
+        <button data-preset="cross">Cross 8×8</button>
+        <button data-preset="rect">Rectangle 4×8</button>
+        <button id="fill">Fill all</button>
+        <button id="clear">Clear</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>2 · Pieces</h2>
+      <div id="pieces"></div>
+      <p id="tally"></p>
+      <button id="solve">Solve</button>
+      <p id="status" role="status"></p>
+      <ol id="legend"></ol>
+    </section>
+  </aside>
+</main>
+<footer>
+  Fan-made tool, not affiliated with Blizzard Entertainment. Inspired by
+  <a href="https://talebound-tetris-solver.vercel.app/">Talebound Tetris Solver</a> and
+  <a href="https://github.com/depthbomb/talebound-puzzle-solver">depthbomb/talebound-puzzle-solver</a>.
+</footer>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { PIECES, solve } from './solver.js';
+
+const $ = s => document.querySelector(s);
+const ORDER = ['T', 'O', 'L', 'J', 'S', 'Z', 'I'];
+// In game every placed block glows crimson; shades of that red tell neighbouring pieces apart.
+const SHADES = [0xff1f3a, 0x7d0a24, 0xff6a1f, 0xe0207a, 0xc4141c];
+const TILE_H = 0.3, SLOT_H = 0.04;
+
+let rows, cols, grid = [], solution = null, cursor = null;
+const counts = { T: 4, O: 1, L: 1, J: 2, S: 2, Z: 2, I: 0 };
+
+// ---------- scene ----------
+const canvas = $('#stage canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x150a1e);
+scene.fog = new THREE.Fog(0x150a1e, 22, 50);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+
+const controls = new OrbitControls(camera, canvas);
+controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.enablePan = false;
+controls.enableDamping = true;
+controls.maxPolarAngle = 1.2;
+controls.minDistance = 5;
+controls.maxDistance = 32;
+
+scene.add(new THREE.HemisphereLight(0x9b7cc4, 0x1a0e22, 1.0));
+const sun = new THREE.DirectionalLight(0xffe0bd, 2.4);
+sun.position.set(-7, 14, 9);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10 });
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+const rim = new THREE.DirectionalLight(0xb06cff, 0.8);
+rim.position.set(8, 6, -10);
+scene.add(rim);
+const glow = new THREE.PointLight(0xff2a3a, 0, 14, 1.6);
+glow.position.set(0, 2.5, 0);
+scene.add(glow);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.75, 0.55, 0.8));
+composer.addPass(new OutputPass());
+
+// ---------- procedural textures ----------
+function texture(size, draw, repeat) {
+  const c = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function grain(g, s, a) {
+  for (let i = 0; i < s * s / 8; i++) {
+    g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},${Math.random() * a})`;
+    g.fillRect(Math.random() * s, Math.random() * s, 2, 2);
+  }
+}
+const stoneTop = texture(256, (g, s) => {
+  g.fillStyle = '#3a3036'; g.fillRect(0, 0, s, s);
+  const grad = g.createLinearGradient(0, 0, s, s);
+  grad.addColorStop(0, '#7b736f'); grad.addColorStop(1, '#58504e');
+  g.fillStyle = grad; g.fillRect(12, 12, s - 24, s - 24);
+  grain(g, s, .14);
+  g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 4; g.strokeRect(14, 14, s - 28, s - 28);
+  g.font = 'bold 150px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(0,0,0,.5)'; g.fillText('?', s / 2 + 4, s / 2 + 12);
+  g.fillStyle = '#d8cdc2'; g.fillText('?', s / 2, s / 2 + 8);
+});
+const stoneSide = texture(128, (g, s) => { g.fillStyle = '#4b3f46'; g.fillRect(0, 0, s, s); grain(g, s, .18); });
+const slotTop = texture(128, (g, s) => {
+  g.fillStyle = '#221a26'; g.fillRect(0, 0, s, s); grain(g, s, .1);
+  g.strokeStyle = 'rgba(190,160,220,.18)'; g.lineWidth = 3; g.strokeRect(8, 8, s - 16, s - 16);
+});
+const floorTex = texture(512, (g, s) => {
+  g.fillStyle = '#2a1a33'; g.fillRect(0, 0, s, s); grain(g, s, .08);
+  g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 6;
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(s, s); g.moveTo(s, 0); g.lineTo(0, s); g.stroke();
+  g.strokeRect(0, 0, s, s);
+}, true);
+floorTex.repeat.set(10, 10);
+// Crate face for the glowing blocks: dark rim, bright centre. Extruded caps use world units as UVs, so this repeats once per square.
+const crate = texture(128, (g, s) => {
+  g.fillStyle = '#1a0004'; g.fillRect(0, 0, s, s);
+  const grad = g.createRadialGradient(s / 2, s / 2, 6, s / 2, s / 2, s * .6);
+  grad.addColorStop(0, '#ffffff'); grad.addColorStop(1, '#6a6a6a');
+  g.fillStyle = grad; g.fillRect(4, 4, s - 8, s - 8);
+  g.strokeStyle = 'rgba(40,0,8,.55)'; g.lineWidth = 5; g.strokeRect(26, 26, s - 52, s - 52);
+}, true);
+const ring = texture(128, (g, s) => {
+  g.strokeStyle = '#5dff7a'; g.lineWidth = 10; g.shadowColor = '#5dff7a'; g.shadowBlur = 12; g.strokeRect(8, 8, s - 16, s - 16);
+});
+
+// ---------- static world ----------
+const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshStandardMaterial({ map: floorTex, roughness: .95 }));
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.5;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const sideMat = new THREE.MeshStandardMaterial({ map: stoneSide, roughness: .9 });
+const tileMats = [sideMat, sideMat, new THREE.MeshStandardMaterial({ map: stoneTop, roughness: .85 }), sideMat, sideMat, sideMat];
+const slotMat = new THREE.MeshStandardMaterial({ map: slotTop, roughness: 1 });
+const tileGeo = new THREE.BoxGeometry(.94, TILE_H, .94);
+const slotGeo = new THREE.BoxGeometry(.94, SLOT_H, .94);
+const platformMat = new THREE.MeshStandardMaterial({ color: 0x2b2130, roughness: .9, map: stoneSide });
+
+const board = new THREE.Group();
+scene.add(board);
+const pieceGroup = new THREE.Group();
+board.add(pieceGroup);
+const marker = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: ring, transparent: true, depthWrite: false, toneMapped: false }));
+marker.rotation.x = -Math.PI / 2;
+marker.visible = false;
+board.add(marker);
+let cells = [];
+
+function buildBoard() {
+  board.clear();
+  board.add(pieceGroup, marker);
+  board.position.set(-cols / 2, 0, -rows / 2);
+  const platform = new THREE.Mesh(new THREE.BoxGeometry(cols + .7, .5, rows + .7), platformMat);
+  platform.position.set(cols / 2, -.25, rows / 2);
+  platform.receiveShadow = platform.castShadow = true;
+  board.add(platform);
+  cells = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const m = new THREE.Mesh();
+    m.userData = { r, c };
+    m.castShadow = m.receiveShadow = true;
+    styleCell(m);
+    board.add(m);
+    cells.push(m);
+  }
+  frame();
+}
+function styleCell(m) {
+  const { r, c } = m.userData, on = grid[r][c];
+  m.geometry = on ? tileGeo : slotGeo;
+  m.material = on ? tileMats : slotMat;
+  m.position.set(c + .5, (on ? TILE_H : SLOT_H) / 2, r + .5);
+}
+function frame() {
+  const s = Math.max(rows, cols * Math.max(1, 1.3 / camera.aspect));
+  camera.position.set(0, s * 1.25 + 2.5, s * 0.85 + 2);
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+
+// ---------- solution blocks ----------
+// Outline of a piece = the square edges that aren't shared with another square of the same piece, chained into a loop.
+function pieceShape(sq) {
+  const edges = new Map();
+  for (const [r, c] of sq) {
+    const p = [[c, -r], [c + 1, -r], [c + 1, -r - 1], [c, -r - 1]].map(String);
+    for (let i = 0; i < 4; i++) {
+      const a = p[i], b = p[(i + 1) % 4];
+      if (!edges.delete(b + '|' + a)) edges.set(a + '|' + b, [a, b]);
+    }
+  }
+  const next = new Map(edges.values());
+  const start = next.keys().next().value, pts = [];
+  let v = start;
+  do { pts.push(new THREE.Vector2(...v.split(',').map(Number))); v = next.get(v); } while (v !== start);
+  const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts), {
+    depth: .38, bevelEnabled: true, bevelThickness: .06, bevelSize: .06, bevelOffset: -.16, bevelSegments: 3,
+  });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+const labelTex = {};
+function label(n) {
+  labelTex[n] ??= texture(128, (g, s) => {
+    g.font = '800 70px Cinzel, Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 10; g.strokeStyle = 'rgba(40,0,6,.9)'; g.strokeText(n, s / 2, s / 2 + 4);
+    g.fillStyle = '#fff4dc'; g.fillText(n, s / 2, s / 2 + 4);
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(.62, .62), new THREE.MeshBasicMaterial({ map: labelTex[n], transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  return m;
+}
+// Give touching pieces different shades (greedy colouring, start offset so shades spread out).
+function shadeOf(placements) {
+  const owner = new Map();
+  placements.forEach((p, i) => p.cells.forEach(([r, c]) => owner.set(r * 100 + c, i)));
+  const shade = [];
+  placements.forEach((p, i) => {
+    const taken = new Set();
+    for (const [r, c] of p.cells) for (const k of [r * 100 + c - 1, r * 100 + c + 1, r * 100 + c - 100, r * 100 + c + 100]) {
+      const j = owner.get(k);
+      if (j !== undefined && j < i) taken.add(shade[j]);
+    }
+    let s = i % SHADES.length;
+    for (let n = 0; n < SHADES.length && taken.has(s); n++) s = (s + 1) % SHADES.length;
+    shade.push(s);
+  });
+  return shade;
+}
+
+function showSolution(placements) {
+  clearSolution();
+  solution = placements;
+  const shade = shadeOf(placements), now = performance.now();
+  placements.forEach((p, i) => {
+    const color = new THREE.Color(SHADES[shade[i]]);
+    const top = new THREE.MeshStandardMaterial({ color: color.clone().multiplyScalar(.5), emissive: color, emissiveMap: crate, emissiveIntensity: 1.05, roughness: .45, metalness: .1 });
+    const side = new THREE.MeshStandardMaterial({ color: color.clone().multiplyScalar(.35), emissive: color, emissiveIntensity: .12, roughness: .6 });
+    const g = new THREE.Group();
+    const block = new THREE.Mesh(pieceShape(p.cells), [top, side]);
+    block.castShadow = true;
+    const tag = label(i + 1);
+    const [r, c] = p.cells[0];
+    tag.position.set(c + .5, .45, r + .5);
+    g.add(block, tag);
+    g.userData = { t0: now + i * 110, base: TILE_H + .06 };
+    g.position.y = 50;
+    pieceGroup.add(g);
+  });
+  $('#legend').innerHTML = placements.map((p, i) => {
+    const hex = '#' + SHADES[shade[i]].toString(16).padStart(6, '0');
+    return `<li><b style="background:${hex};color:${hex}"><span style="color:#fff">${i + 1}</span></b>${PIECES[p.piece].name}</li>`;
+  }).join('');
+}
+function clearSolution() {
+  solution = null;
+  pieceGroup.traverse(o => { if (o.isMesh) { o.geometry.dispose(); [].concat(o.material).forEach(m => m.dispose()); } });
+  pieceGroup.clear();
+  $('#legend').innerHTML = '';
+  $('#status').textContent = '';
+}
+
+// ---------- painting ----------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function cellAt(e) {
+  const b = canvas.getBoundingClientRect();
+  ndc.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.intersectObjects(cells)[0]?.object.userData;
+}
+function setCell({ r, c }, on) {
+  if (grid[r][c] === on) return;
+  grid[r][c] = on;
+  styleCell(cells[r * cols + c]);
+  clearSolution();
+  moveMarker(cursor);
+  tally();
+}
+function moveMarker(at) {
+  cursor = at;
+  marker.visible = !!at && !solution; // under the blocks it would only peek through the gaps
+  if (at) marker.position.set(at.c + .5, (grid[at.r][at.c] ? TILE_H : SLOT_H) + .01, at.r + .5);
+}
+let paint = null;
+canvas.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !e.isPrimary) return (paint = null);
+  const hit = cellAt(e);
+  if (!hit) return;
+  paint = !grid[hit.r][hit.c];
+  setCell(hit, paint);
+});
+canvas.addEventListener('pointermove', e => {
+  const hit = cellAt(e);
+  moveMarker(e.pointerType === 'mouse' ? hit : null);
+  if (paint !== null && hit && e.isPrimary) setCell(hit, paint);
+});
+canvas.addEventListener('pointerleave', () => moveMarker(null));
+addEventListener('pointerup', () => (paint = null));
+canvas.addEventListener('keydown', e => {
+  const at = cursor ?? { r: 0, c: 0 };
+  const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+  if (step) {
+    moveMarker({ r: Math.min(rows - 1, Math.max(0, at.r + step[0])), c: Math.min(cols - 1, Math.max(0, at.c + step[1])) });
+  } else if (e.key === ' ' || e.key === 'Enter') {
+    moveMarker(at);
+    setCell(at, !grid[at.r][at.c]);
+  } else return;
+  e.preventDefault();
+});
+
+// ---------- panel ----------
+function resize(r, c, fill = (rr, cc) => grid[rr]?.[cc] ?? false) {
+  rows = Math.min(10, Math.max(1, r | 0));
+  cols = Math.min(10, Math.max(1, c | 0));
+  grid = Array.from({ length: rows }, (_, rr) => Array.from({ length: cols }, (_, cc) => fill(rr, cc)));
+  $('#rows').value = rows;
+  $('#cols').value = cols;
+  moveMarker(null);
+  clearSolution();
+  buildBoard();
+  tally();
+}
+const PRESETS = {
+  cross: () => resize(8, 8, (r, c) => (r > 1 && r < 6) || (c > 1 && c < 6)),
+  rect: () => resize(4, 8, () => true),
+};
+document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', PRESETS[b.dataset.preset]));
+$('#rows').addEventListener('change', e => resize(e.target.value, cols));
+$('#cols').addEventListener('change', e => resize(rows, e.target.value));
+$('#fill').addEventListener('click', () => resize(rows, cols, () => true));
+$('#clear').addEventListener('click', () => resize(rows, cols, () => false));
+
+$('#pieces').innerHTML = ORDER.map(k => {
+  const { name, cells: sq } = PIECES[k];
+  return `<div class="piece" data-k="${k}">
+    <div class="icon">${sq.map(([r, c]) => `<i style="grid-area:${r + 1}/${c + 1}"></i>`).join('')}</div>
+    <span>${name}</span>
+    <div class="count"><button data-d="-1" aria-label="Fewer ${name}">−</button><output>${counts[k]}</output><button data-d="1" aria-label="More ${name}">+</button></div>
+  </div>`;
+}).join('');
+$('#pieces').addEventListener('click', e => {
+  const d = +e.target.dataset.d;
+  if (!d) return;
+  const k = e.target.closest('.piece').dataset.k;
+  counts[k] = Math.max(0, Math.min(25, counts[k] + d));
+  clearSolution();
+  tally();
+});
+function tally() {
+  const area = grid.flat().filter(Boolean).length;
+  const n = ORDER.reduce((s, k) => s + counts[k], 0);
+  document.querySelectorAll('.piece').forEach(el => {
+    el.querySelector('output').textContent = counts[el.dataset.k];
+    el.classList.toggle('off', !counts[el.dataset.k]);
+  });
+  const diff = area - n * 4;
+  $('#tally').innerHTML = `Board <b>${area}</b> squares · Pieces <b>${n}</b> (${n * 4} squares)<br>` + (diff === 0
+    ? '<span class="ok">Piece count matches the board.</span>'
+    : `<span class="bad">${diff > 0 ? `${diff} squares left uncovered.` : `${-diff} squares too many.`}</span>`);
+}
+$('#solve').addEventListener('click', () => {
+  $('#status').textContent = 'Solving…';
+  setTimeout(() => { // let "Solving…" paint before the search blocks the page
+    const t = performance.now(), res = solve(grid, counts, 4000);
+    if (res.status === 'solved') showSolution(res.placements);
+    $('#status').innerHTML = {
+      solved: `<span class="ok">Solved in ${((performance.now() - t) / 1000).toFixed(2)} s. Numbers mark each piece.</span>`,
+      none: '<span class="bad">No layout fits these pieces on this board.</span>',
+      timeout: '<span class="bad">Gave up after 4 seconds. These pieces probably don\'t fit.</span>',
+      invalid: `<span class="bad">${res.message}</span>`,
+    }[res.status];
+  }, 20);
+});
+
+// ---------- loop ----------
+new ResizeObserver(() => {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  frame();
+}).observe(canvas);
+
+const ease = k => 1 - Math.pow(1 - k, 3);
+renderer.setAnimationLoop(now => {
+  for (const g of pieceGroup.children) {
+    const k = Math.min(1, Math.max(0, (now - g.userData.t0) / 420));
+    g.position.y = g.userData.base + (1 - ease(k)) * 5;
+    g.visible = k > 0;
+  }
+  glow.intensity += ((solution ? 10 : 0) - glow.intensity) * .05;
+  marker.material.opacity = .65 + Math.sin(now / 250) * .3;
+  controls.update();
+  composer.render();
+});
+
+PRESETS.cross();
+</script>
+</body>
+</html>
