@@ -48,6 +48,20 @@ check([
   'LIL.L',
   'L.D..',
 ]);
+// A big 7x9 board with purple pipes (from a player's screenshot), 23 T-pieces.
+check([
+  '...S...',
+  'LILTTIL',
+  'LTTTILI',
+  'TLILTTL',
+  'LTITTLL',
+  'TTTTILL',
+  'LTLILLI',
+  'LTITTIL',
+  'LTLIIIT',
+  'ILITITL',
+  '...D...',
+]);
 check(['S', 'I', 'I', 'D']);
 check(['S', 'D']);
 check(['SLD', '.LL']);
