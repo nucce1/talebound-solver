@@ -15,108 +15,11 @@
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
 } }
 </script>
-<style>
-  :root {
-    --gold: #e9c46a; --gold-dim: #8a6a32; --ink: #eadfcd; --muted: #a99bb0;
-    --crimson: #ff2b3d; --panel: #1a1121; --edge: #3b2a44;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100vh; color: var(--ink); font: 15px/1.5 Inter, system-ui, sans-serif;
-    background: radial-gradient(ellipse at 50% -10%, #4a2a5e 0%, #20122b 45%, #0b0610 100%) fixed;
-  }
-  header { max-width: 1400px; margin: 0 auto; padding: 28px 24px 8px; }
-  h1 {
-    margin: 0; font: 800 clamp(26px, 4vw, 42px)/1.1 Cinzel, Georgia, serif; letter-spacing: .02em;
-    background: linear-gradient(#fff1c4, #e9c46a 45%, #a8742a); -webkit-background-clip: text; background-clip: text; color: transparent;
-    filter: drop-shadow(0 2px 0 #2a1406) drop-shadow(0 0 18px rgba(233, 196, 106, .25));
-  }
-  header p { margin: 6px 0 0; color: var(--muted); max-width: 70ch; }
-  main {
-    max-width: 1400px; margin: 0 auto; padding: 16px 24px 24px;
-    display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start;
-  }
-  .frame {
-    position: relative; border-radius: 14px; padding: 3px;
-    background: linear-gradient(160deg, #c9a253, #5b3f1c 40%, #3a2816 60%, #b88f45);
-    box-shadow: 0 20px 60px rgba(0, 0, 0, .6), 0 0 40px rgba(120, 40, 160, .25);
-  }
-  #stage { position: relative; height: min(78vh, 760px); min-height: 420px; border-radius: 11px; overflow: hidden; background: #140a1c; }
-  #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
-  #stage canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--gold); }
-  .hint {
-    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); pointer-events: none;
-    padding: 6px 14px; border-radius: 999px; font-size: 13px; color: #d9cbe0; width: max-content; max-width: 92%; text-align: center;
-    background: rgba(12, 6, 18, .7); border: 1px solid rgba(233, 196, 106, .25); backdrop-filter: blur(4px);
-  }
-  aside { display: grid; gap: 16px; }
-  .panel {
-    border-radius: 12px; padding: 16px 18px 18px; border: 1px solid var(--edge);
-    background: linear-gradient(180deg, #23172c, var(--panel));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), inset 0 0 0 1px rgba(233, 196, 106, .08), 0 10px 30px rgba(0, 0, 0, .4);
-  }
-  h2 {
-    margin: 0 0 12px; font: 600 15px Cinzel, Georgia, serif; letter-spacing: .12em; text-transform: uppercase; color: var(--gold);
-    display: flex; align-items: center; gap: 10px;
-  }
-  h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--gold-dim), transparent); }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
-  label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
-  input[type=number] {
-    width: 58px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--edge); background: #0f0914; color: var(--ink); font: inherit;
-  }
-  button {
-    font: 600 13px Inter, sans-serif; color: var(--ink); cursor: pointer; padding: 7px 12px; border-radius: 8px;
-    border: 1px solid #4a3654; background: linear-gradient(#34243d, #241829);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 2px 0 #0b060e;
-  }
-  button:hover { border-color: var(--gold-dim); }
-  button:active { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
-  #pieces { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .piece {
-    display: grid; grid-template-columns: 42px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center;
-    padding: 8px; border-radius: 9px; background: rgba(8, 4, 12, .45); border: 1px solid #2d2035;
-  }
-  .piece .icon { grid-row: span 2; display: grid; grid-template-columns: repeat(3, 10px); grid-auto-rows: 10px; gap: 1px; justify-content: center; }
-  .piece .icon i {
-    border-radius: 2px; background: linear-gradient(#ff7a7a, #c8102e);
-    box-shadow: inset 0 -2px 0 #6e0a1c, 0 0 6px rgba(255, 43, 61, .55);
-  }
-  .piece span { font-size: 13px; font-weight: 600; }
-  .piece .count { display: flex; align-items: center; gap: 6px; }
-  .piece .count button { width: 26px; height: 24px; padding: 0; line-height: 1; }
-  .piece output { min-width: 18px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
-  .piece.off { opacity: .55; }
-  #tally { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
-  #tally b { color: var(--ink); }
-  .ok { color: #7fd88f; } .bad { color: #ff8a8a; }
-  #solve {
-    margin-top: 12px; width: 100%; padding: 11px; font: 800 16px Cinzel, Georgia, serif; letter-spacing: .1em; color: #fff3e0;
-    border: 1px solid #ff6b6b; background: linear-gradient(#ff3b4e, #a50e25);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 22px rgba(255, 43, 61, .45), 0 3px 0 #4d0612;
-    text-shadow: 0 1px 0 #5a0715;
-  }
-  #solve:hover { filter: brightness(1.1); }
-  #status { min-height: 1.5em; margin: 10px 0 0; font-size: 14px; }
-  #legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-  #legend li {
-    padding: 3px 9px 3px 4px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff;
-    background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1); display: inline-flex; align-items: center; gap: 6px;
-  }
-  #legend li b { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 999px; font-size: 11px; box-shadow: 0 0 8px currentColor; }
-  footer { max-width: 1400px; margin: 0 auto; padding: 0 24px 28px; color: #7d6f86; font-size: 12px; }
-  footer a { color: #b7a3c4; }
-  @media (max-width: 900px) {
-    main { grid-template-columns: 1fr; }
-    header, main, footer { padding-left: 12px; padding-right: 12px; }
-    #stage { height: 62vh; min-height: 340px; }
-    .hint { font-size: 11px; }
-  }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
+  <nav class="tabs"><a href="./" aria-current="page">Block puzzle</a><a href="pipes.html">Leaky pipes</a></nav>
   <h1>Talebound Block Puzzle Solver</h1>
   <p>Paint the board you see in game, set how many of each piece you were given, then press Solve.</p>
 </header>

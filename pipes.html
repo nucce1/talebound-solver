@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talebound Leaky Pipes Solver</title>
+<meta name="description" content="Solve the Leaky Pipes puzzle from World of Warcraft's Talebound mode. Copy the board, press Solve and see which way every pipe should face.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M4 3v4a5 5 0 0 0 5 5h7' fill='none' stroke='%23a7b0b5' stroke-width='3.5'/><circle cx='4' cy='3' r='3' fill='%237fe9ff'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<link rel="stylesheet" href="style.css">
+<style>
+  #stage { background: #1d1f19; }
+  #tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  #tools button { display: grid; justify-items: center; gap: 2px; padding: 8px 4px 6px; font-size: 12px; }
+  #tools svg { width: 34px; height: 34px; fill: none; stroke-width: 6; }
+  #tools button[aria-pressed=true] {
+    border-color: var(--gold); background: linear-gradient(#46324f, #2b1c32);
+    box-shadow: 0 0 0 1px var(--gold), 0 0 14px rgba(233, 196, 106, .3);
+  }
+  .note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+  #solve {
+    border-color: #7fe9ff; background: linear-gradient(#36b9d8, #0f5a73); text-shadow: 0 1px 0 #06303e;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 0 22px rgba(80, 210, 255, .4), 0 3px 0 #052633;
+  }
+</style>
+</head>
+<body>
+<header>
+  <nav class="tabs"><a href="./">Block puzzle</a><a href="pipes.html" aria-current="page">Leaky pipes</a></nav>
+  <h1>Talebound Leaky Pipes Solver</h1>
+  <p>Copy the pipe board you see in game and press Solve. Pipes only turn, never move. The water has to run from the source to the drain without a single leak.</p>
+</header>
+<main>
+  <div class="frame">
+    <div id="stage">
+      <canvas tabindex="0" aria-label="Pipe board. Arrow keys move the cursor, Space places the selected piece, keys 1 to 6 pick a piece."></canvas>
+      <div class="hint">Click or drag to place · Click a pipe again to turn it · Right-drag to look around · Scroll to zoom</div>
+    </div>
+  </div>
+  <aside>
+    <section class="panel">
+      <h2>1 · Board</h2>
+      <div class="row">
+        <label>Rows <input id="rows" type="number" min="2" max="9"></label>
+        <label>Columns <input id="cols" type="number" min="2" max="9"></label>
+      </div>
+      <div class="row">
+        <button data-preset="greywake1">Greywake pipe 1</button>
+        <button id="clear">Clear</button>
+      </div>
+      <p class="note">The source is the pipe with the glowing orb, the drain is the open pipe end on the other side. Give each its own square next to the board.</p>
+    </section>
+    <section class="panel">
+      <h2>2 · Pipes</h2>
+      <div id="tools"></div>
+      <button id="solve">Solve</button>
+      <p id="status" role="status"></p>
+    </section>
+  </aside>
+</main>
+<footer>
+  Fan-made tool, not affiliated with Blizzard Entertainment. Thanks to the players on the official forums who shared their boards.
+</footer>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { DIRS, SHAPES, turn, solvePipes } from './pipes.js';
+
+const $ = s => document.querySelector(s);
+const MAX = 9, EMPTY = () => ({ t: '.', k: 0 });
+let rows, cols, board = [], solution = null, cursor = null, tool = 'L';
+
+// ---------- scene ----------
+const canvas = $('#stage canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = .85;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1d1f19);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.4;
+const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 200);
+
+const controls = new OrbitControls(camera, canvas);
+controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.enablePan = false;
+controls.enableDamping = true;
+Object.assign(controls, { minAzimuthAngle: -.6, maxAzimuthAngle: .6, minPolarAngle: Math.PI / 2 - .5, maxPolarAngle: Math.PI / 2 + .35, minDistance: 4, maxDistance: 40 });
+
+scene.add(new THREE.HemisphereLight(0xe4ecd6, 0x2b2620, 0.5));
+const sun = new THREE.DirectionalLight(0xfff0d8, 1.9);
+sun.position.set(-4, 6, 9);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9 });
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+const orbLight = new THREE.PointLight(0x7fe9ff, 0, 7, 1.5);
+scene.add(orbLight);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.5, 0.9));
+composer.addPass(new OutputPass());
+
+// ---------- procedural textures ----------
+function texture(w, h, draw, repeat) {
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function grain(g, w, h, a) {
+  for (let i = 0; i < w * h / 8; i++) {
+    g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},${Math.random() * a})`;
+    g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+  }
+}
+// Big mossy-grey stone blocks like the wall behind the puzzle in game.
+const wallTex = texture(512, 512, (g, s) => {
+  g.fillStyle = '#34372d'; g.fillRect(0, 0, s, s);
+  for (let row = 0; row < 3; row++) for (let i = -1; i < 3; i++) {
+    const w = s / 2, x = i * w + (row % 2) * w / 2, y = row * s / 3;
+    const l = 36 + Math.random() * 10;
+    g.fillStyle = `hsl(${70 + Math.random() * 20}, 9%, ${l}%)`;
+    g.fillRect(x + 6, y + 6, w - 12, s / 3 - 12);
+    g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(x + 6, y + 6, w - 12, 8);
+  }
+  grain(g, s, s, .12);
+}, true);
+wallTex.repeat.set(8, 7);
+const rustTex = texture(256, 256, (g, s) => {
+  g.fillStyle = '#76402c'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 70; i++) {
+    g.fillStyle = Math.random() < .5 ? 'rgba(170,92,48,.35)' : 'rgba(50,22,14,.35)';
+    g.beginPath(); g.arc(Math.random() * s, Math.random() * s, 4 + Math.random() * 18, 0, 7); g.fill();
+  }
+  grain(g, s, s, .15);
+}, true);
+const slotTex = texture(128, 128, (g, s) => {
+  g.strokeStyle = 'rgba(15,16,10,.35)'; g.lineWidth = 3; g.strokeRect(6, 6, s - 12, s - 12);
+}, true);
+const ring = texture(128, 128, (g, s) => {
+  g.strokeStyle = '#5dff7a'; g.lineWidth = 8; g.shadowColor = '#5dff7a'; g.shadowBlur = 12; g.strokeRect(10, 10, s - 20, s - 20);
+});
+const beamTex = texture(64, 256, (g, w, h) => {
+  const v = g.createLinearGradient(0, h, 0, 0);
+  v.addColorStop(0, 'rgba(255,255,255,1)'); v.addColorStop(.25, 'rgba(255,255,255,.55)'); v.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = v; g.fillRect(0, 0, w, h);
+});
+
+// ---------- materials & shared geometry ----------
+const metal = new THREE.MeshStandardMaterial({ color: 0x8e979c, metalness: .85, roughness: .36 });
+const teal = new THREE.MeshStandardMaterial({ color: 0x3f8f8a, metalness: .7, roughness: .35 });
+const wet = new THREE.MeshStandardMaterial({ color: 0x86bccd, metalness: .75, roughness: .28, emissive: 0x1590c0, emissiveIntensity: .15 });
+const dim = new THREE.MeshStandardMaterial({ color: 0x4a4f52, metalness: .6, roughness: .65 });
+const orbMat = new THREE.MeshStandardMaterial({ color: 0xe8fbff, emissive: 0x9ff0ff, emissiveIntensity: .5, roughness: .15 });
+const rust = new THREE.MeshStandardMaterial({ map: rustTex, metalness: .35, roughness: .7 });
+
+const R = .11;
+const tubeGeo = new THREE.CylinderGeometry(R, R, .5, 20).translate(0, .25, 0); // centre to the north edge
+const flangeGeo = new THREE.CylinderGeometry(.15, .15, .07, 24);
+const elbowGeo = new THREE.TorusGeometry(.5, R, 14, 28, Math.PI / 2).rotateZ(Math.PI).translate(.5, .5, 0); // north edge to east edge
+const hubGeo = new THREE.CylinderGeometry(.16, .16, .34, 24).rotateZ(Math.PI / 2);
+const orbGeo = new THREE.SphereGeometry(.2, 32, 16);
+const capGeo = new THREE.CylinderGeometry(.17, .13, .16, 24);
+const rustRingGeo = new THREE.CylinderGeometry(.27, .27, .12, 24);
+
+// ---------- static world ----------
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(90, 60), new THREE.MeshStandardMaterial({ map: wallTex, bumpMap: wallTex, bumpScale: 2, roughness: .95 }));
+wall.position.z = -.22;
+wall.receiveShadow = true;
+scene.add(wall);
+
+const beam = new THREE.Mesh(
+  new THREE.CylinderGeometry(.2, .32, 30, 24, 1, true).translate(0, 15, 0),
+  new THREE.MeshBasicMaterial({ map: beamTex, color: 0x9fefff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+);
+beam.visible = false;
+scene.add(beam);
+
+const boardGroup = new THREE.Group();
+scene.add(boardGroup);
+const marker = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: ring, transparent: true, depthWrite: false, toneMapped: false }));
+marker.position.z = .2;
+marker.renderOrder = 2;
+marker.visible = false;
+let slots, frameGeo, pieces = [];
+
+const cellPos = (r, c) => [c - cols / 2 + .5, rows / 2 - r - .5];
+
+function part(g, geo, mat, x = 0, y = 0, rz = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, 0);
+  m.rotation.z = rz;
+  m.castShadow = true;
+  m.userData.base = mat;
+  g.add(m);
+  return m;
+}
+// One arm from the centre out through side d (0 N, 1 E, 2 S, 3 W), ending in a joint ring.
+function arm(g, d, mat) {
+  const a = new THREE.Group();
+  part(a, tubeGeo, mat);
+  part(a, flangeGeo, mat, 0, .43);
+  a.rotation.z = -d * Math.PI / 2;
+  g.add(a);
+}
+function pieceMesh(t) {
+  const g = new THREE.Group();
+  if (t === 'I') { arm(g, 0, metal); arm(g, 2, metal); part(g, flangeGeo, metal); }
+  if (t === 'T') { arm(g, 3, metal); arm(g, 0, metal); arm(g, 1, metal); part(g, hubGeo, metal); }
+  if (t === 'L') {
+    part(g, elbowGeo, metal);
+    part(g, flangeGeo, metal, 0, .43);
+    part(g, flangeGeo, metal, .43, 0, Math.PI / 2);
+    part(g, flangeGeo, metal, .146, .146, Math.PI / 4);
+  }
+  if (t === 'S') { arm(g, 0, teal); part(g, flangeGeo, teal, 0, .2); part(g, orbGeo, orbMat, 0, -.04); }
+  if (t === 'D') { arm(g, 0, teal); part(g, capGeo, teal); }
+  return g;
+}
+
+// Rusty pipe framing the board, as in game.
+function rustFrame() {
+  const x = cols / 2 + 1, top = rows / 2 + .9, bottom = -rows / 2 - 8, r = .7;
+  const v = (a, b) => new THREE.Vector3(a, b, 0);
+  const path = new THREE.CurvePath();
+  path.add(new THREE.LineCurve3(v(-x, bottom), v(-x, top - r)));
+  path.add(new THREE.QuadraticBezierCurve3(v(-x, top - r), v(-x, top), v(-x + r, top)));
+  path.add(new THREE.LineCurve3(v(-x + r, top), v(x - r, top)));
+  path.add(new THREE.QuadraticBezierCurve3(v(x - r, top), v(x, top), v(x, top - r)));
+  path.add(new THREE.LineCurve3(v(x, top - r), v(x, bottom)));
+  frameGeo?.dispose();
+  frameGeo = new THREE.TubeGeometry(path, 240, .2, 16);
+  const g = new THREE.Group();
+  part(g, frameGeo, rust);
+  for (let u = .06; u < 1; u += .085) {
+    const ringMesh = part(g, rustRingGeo, rust);
+    ringMesh.position.copy(path.getPointAt(u));
+    ringMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), path.getTangentAt(u));
+  }
+  return g;
+}
+
+function buildBoard() {
+  boardGroup.clear();
+  boardGroup.add(marker, rustFrame());
+  slots?.geometry.dispose();
+  slotTex.repeat.set(cols, rows);
+  slots = new THREE.Mesh(new THREE.PlaneGeometry(cols, rows), new THREE.MeshBasicMaterial({ map: slotTex, transparent: true, depthWrite: false }));
+  slots.position.z = -.21;
+  boardGroup.add(slots);
+  pieces = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) pieces.push(makeCell(r, c));
+  frame();
+}
+function makeCell(r, c) {
+  const { t, k } = board[r][c];
+  if (t === '.') return null;
+  const g = pieceMesh(t);
+  g.position.set(...cellPos(r, c), 0);
+  g.rotation.z = g.userData.angle = -k * Math.PI / 2;
+  boardGroup.add(g);
+  return g;
+}
+function refreshCell(r, c) {
+  const i = r * cols + c;
+  if (pieces[i]) boardGroup.remove(pieces[i]);
+  pieces[i] = makeCell(r, c);
+}
+function frame() {
+  const fit = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 2;
+  const d = Math.max((rows + 2.4) / fit, (cols + 3.4) / (fit * camera.aspect)) + 1;
+  camera.position.set(d * .1, d * .06, d);
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+
+// ---------- solution ----------
+const setMats = (g, from, to) => g.traverse(o => { if (o.isMesh && o.userData.base === from) o.material = to; });
+
+function showSolution(masks) {
+  clearSolution();
+  const now = performance.now(), src = board.flat().findIndex(x => x.t === 'S');
+  // Water spreads from the source one pipe at a time.
+  const dist = new Map([[src, 0]]), queue = [src];
+  while (queue.length) {
+    const i = queue.shift(), r = (i / cols) | 0, c = i % cols;
+    for (let d = 0; d < 4; d++) {
+      const j = (r + DIRS[d][0]) * cols + c + DIRS[d][1];
+      if ((masks[r][c] >> d) & 1 && !dist.has(j)) dist.set(j, dist.get(i) + 1), queue.push(j);
+    }
+  }
+  let last = 0;
+  board.forEach((row, r) => row.forEach(({ t }, c) => {
+    const g = pieces[r * cols + c], mask = masks[r][c];
+    if (!g) return;
+    if (mask < 0) return setMats(g, metal, dim);
+    let k = 0;
+    for (let m = SHAPES[t]; m !== mask; m = turn(m)) k++;
+    // Turn the short way round from where the pipe is now.
+    const a = -k * Math.PI / 2;
+    g.userData.angle = a + Math.round((g.rotation.z - a) / (2 * Math.PI)) * 2 * Math.PI;
+    g.userData.wetAt = now + 450 + dist.get(r * cols + c) * 90;
+    last = Math.max(last, g.userData.wetAt);
+  }));
+  const [x, y] = cellPos((src / cols) | 0, src % cols);
+  beam.position.set(x, y, 0);
+  orbLight.position.set(x, y, .6);
+  solution = { beamAt: last + 150 };
+}
+function clearSolution() {
+  solution = null;
+  beam.visible = false;
+  orbLight.intensity = 0;
+  orbMat.emissiveIntensity = .5;
+  board.forEach((row, r) => row.forEach(({ k }, c) => {
+    const g = pieces[r * cols + c];
+    if (!g) return;
+    setMats(g, dim, metal);
+    setMats(g, wet, metal);
+    g.userData.wetAt = undefined;
+    g.userData.angle = -k * Math.PI / 2 + Math.round((g.rotation.z + k * Math.PI / 2) / (2 * Math.PI)) * 2 * Math.PI;
+  }));
+  $('#status').textContent = '';
+}
+
+// ---------- editing ----------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function cellAt(e) {
+  const b = canvas.getBoundingClientRect();
+  ndc.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const p = ray.intersectObject(slots)[0]?.point;
+  if (!p) return null;
+  const c = Math.floor(p.x + cols / 2), r = Math.floor(rows / 2 - p.y);
+  return r >= 0 && r < rows && c >= 0 && c < cols ? { r, c } : null;
+}
+// Source and drain face the board: down from the top row, up from the bottom row, else towards a neighbouring pipe.
+function facing(r, c) {
+  if (r === 0) return 2;
+  if (r === rows - 1) return 0;
+  return [0, 1, 2, 3].find(d => board[r + DIRS[d][0]]?.[c + DIRS[d][1]]?.t.match(/[LTI]/)) ?? 2;
+}
+function apply({ r, c }, dragging) {
+  const cell = board[r][c], t = tool === 'X' ? '.' : tool;
+  if (cell.t === t) {
+    if (dragging || t === '.') return;
+    cell.k = (cell.k + 1) % 4; // clicking a pipe again turns it, like in game
+  } else {
+    Object.assign(cell, { t, k: t === 'S' || t === 'D' ? facing(r, c) : 0 });
+  }
+  clearSolution();
+  refreshCell(r, c);
+}
+function moveMarker(at) {
+  cursor = at;
+  marker.visible = !!at;
+  if (at) marker.position.set(...cellPos(at.r, at.c), .2);
+}
+let painting = null;
+canvas.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !e.isPrimary) return;
+  const hit = cellAt(e);
+  if (!hit) return;
+  painting = hit.r * cols + hit.c;
+  apply(hit, false);
+});
+canvas.addEventListener('pointermove', e => {
+  const hit = cellAt(e);
+  moveMarker(e.pointerType === 'mouse' ? hit : null);
+  if (painting === null || !hit || !e.isPrimary || painting === hit.r * cols + hit.c) return;
+  painting = hit.r * cols + hit.c;
+  apply(hit, true);
+});
+canvas.addEventListener('pointerleave', () => moveMarker(null));
+addEventListener('pointerup', () => (painting = null));
+canvas.addEventListener('keydown', e => {
+  const at = cursor ?? { r: 0, c: 0 };
+  const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+  if (step) moveMarker({ r: Math.min(rows - 1, Math.max(0, at.r + step[0])), c: Math.min(cols - 1, Math.max(0, at.c + step[1])) });
+  else if (e.key === ' ' || e.key === 'Enter') moveMarker(at), apply(at, false);
+  else if (TOOLS[e.key - 1]) pick(TOOLS[e.key - 1][0]);
+  else return;
+  e.preventDefault();
+});
+
+// ---------- panel ----------
+const pipe = '#b9c3c9', water = '#5fc9c4';
+const TOOLS = [
+  ['L', 'Elbow', `<path stroke="${pipe}" d="M18 0v6a12 12 0 0 0 12 12h6"/>`],
+  ['T', 'T-pipe', `<path stroke="${pipe}" d="M0 18h36M18 18V0"/>`],
+  ['I', 'Straight', `<path stroke="${pipe}" d="M18 0v36"/>`],
+  ['S', 'Source', `<path stroke="${water}" d="M18 36V18"/><circle cx="18" cy="12" r="8" fill="#c9f8ff" stroke="none"/>`],
+  ['D', 'Drain', `<path stroke="${water}" d="M18 0v20"/><path stroke="${water}" stroke-width="4" d="M10 25h16"/>`],
+  ['X', 'Erase', `<path stroke="#ff8a8a" stroke-width="4" d="M9 9l18 18M27 9L9 27"/>`],
+];
+$('#tools').innerHTML = TOOLS.map(([k, name, icon], i) =>
+  `<button data-tool="${k}" title="${name} (key ${i + 1})"><svg viewBox="0 0 36 36" aria-hidden="true">${icon}</svg>${name}</button>`).join('');
+function pick(k) {
+  tool = k;
+  document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === k));
+}
+$('#tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) pick(b.dataset.tool); });
+pick(tool);
+
+function resize(r, c, fill = (rr, cc) => board[rr]?.[cc] ?? EMPTY()) {
+  rows = Math.min(MAX, Math.max(2, r | 0));
+  cols = Math.min(MAX, Math.max(2, c | 0));
+  board = Array.from({ length: rows }, (_, rr) => Array.from({ length: cols }, (_, cc) => fill(rr, cc)));
+  $('#rows').value = rows;
+  $('#cols').value = cols;
+  moveMarker(null);
+  solution = null;
+  buildBoard();
+  clearSolution();
+}
+// Type + quarter turns clockwise. Greywake pipe 1 is shown as it starts in game.
+const PRESETS = {
+  greywake1: [
+    '.  .  S2 .  .',
+    'L0 L1 T0 T3 L0',
+    'L1 L0 L2 L0 L2',
+    'I0 .  I0 .  I0',
+    'L0 L1 T0 T2 L3',
+    '.  L0 T2 L3 .',
+    '.  .  D0 .  .',
+  ],
+};
+function load(lines) {
+  const toks = lines.map(l => l.trim().split(/\s+/));
+  resize(toks.length, Math.max(...toks.map(t => t.length)), (r, c) => {
+    const s = toks[r][c] ?? '.';
+    return { t: s[0], k: +s[1] || 0 };
+  });
+}
+document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => load(PRESETS[b.dataset.preset])));
+$('#rows').addEventListener('change', e => resize(e.target.value, cols));
+$('#cols').addEventListener('change', e => resize(rows, e.target.value));
+$('#clear').addEventListener('click', () => resize(rows, cols, EMPTY));
+
+$('#solve').addEventListener('click', () => {
+  $('#status').textContent = 'Solving…';
+  setTimeout(() => { // let "Solving…" paint before the search blocks the page
+    const res = solvePipes(board.map(row => row.map(x => x.t)), 4000);
+    if (res.status === 'solved') showSolution(res.masks);
+    const used = res.masks?.flat().filter((m, i) => m >= 0 && 'LTI'.includes(board.flat()[i].t)).length;
+    const spare = board.flat().filter(x => 'LTI'.includes(x.t)).length - used;
+    $('#status').innerHTML = {
+      solved: `<span class="ok">Solved. The water runs through ${used} pipe${used === 1 ? '' : 's'}.</span>` +
+        (spare ? ` The ${spare} dark ${spare > 1 ? 'pipes carry' : 'pipe carries'} no water, so leave ${spare > 1 ? 'them' : 'it'} as ${spare > 1 ? 'they are' : 'it is'}.` : ''),
+      none: '<span class="bad">No leak-free layout exists. Check the board against the game, especially where the source and drain sit.</span>',
+      timeout: '<span class="bad">Gave up after 4 seconds. This board is probably not solvable.</span>',
+      invalid: `<span class="bad">${res.message}</span>`,
+    }[res.status];
+  }, 20);
+});
+
+// ---------- loop ----------
+new ResizeObserver(() => {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  frame();
+}).observe(canvas);
+
+renderer.setAnimationLoop(now => {
+  for (const g of pieces) {
+    if (!g) continue;
+    g.rotation.z += (g.userData.angle - g.rotation.z) * .14;
+    if (g.userData.wetAt && now >= g.userData.wetAt) setMats(g, metal, wet), (g.userData.wetAt = undefined);
+  }
+  wet.emissiveIntensity = .15 + Math.sin(now / 280) * .06;
+  if (solution && now >= solution.beamAt) {
+    const k = Math.min(1, (now - solution.beamAt) / 700);
+    beam.visible = true;
+    beam.scale.set(1, Math.max(.001, k), 1);
+    beam.material.opacity = .55 + Math.sin(now / 160) * .08;
+    orbLight.intensity = 6 * k;
+    orbMat.emissiveIntensity = .5 + 2.5 * k;
+  }
+  marker.material.opacity = .65 + Math.sin(now / 250) * .3;
+  controls.update();
+  composer.render();
+});
+
+load(PRESETS.greywake1);
+</script>
+</body>
+</html>

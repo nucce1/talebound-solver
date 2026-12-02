@@ -1,11 +1,12 @@
-# Talebound Block Puzzle Solver
+# Talebound Puzzle Solvers
 
-A 3D solver for the tetromino block puzzle in World of Warcraft's Talebound mode. Paint the board, set your pieces, press Solve.
+3D solvers for two puzzles in World of Warcraft's Talebound mode:
 
-Live: https://nucce1.github.io/talebound-solver/
+- **Block puzzle**: paint the board, set your tetromino pieces, press Solve. https://nucce1.github.io/talebound-solver/
+- **Leaky pipes**: copy the pipe board, press Solve, see which way every pipe must face so the water runs from the source to the drain without leaking. Pipes the water doesn't reach don't matter. https://nucce1.github.io/talebound-solver/pipes.html
 
-Plain static site: `index.html` + `solver.js`, Three.js from a CDN, no build step.
-Run locally with any static server (e.g. `python -m http.server`), test the solver with `node solver.test.mjs`.
+Plain static site: `index.html`, `pipes.html`, `style.css`, `solver.js`, `pipes.js`. Three.js comes from a CDN and there is no build step.
+Run it locally with any static server (e.g. `python -m http.server`). Test the solvers with `node solver.test.mjs` and `node pipes.test.mjs`.
 
-Inspired by [Talebound Tetris Solver](https://talebound-tetris-solver.vercel.app/) and
+The block solver is inspired by [Talebound Tetris Solver](https://talebound-tetris-solver.vercel.app/) and
 [depthbomb/talebound-puzzle-solver](https://github.com/depthbomb/talebound-puzzle-solver). Not affiliated with Blizzard Entertainment.
