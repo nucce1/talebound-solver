@@ -15,7 +15,15 @@ export function rotations(m) {
   return out;
 }
 
-// grid: rows of '.', 'L', 'T', 'I', 'S' (source), 'D' (drain). Pieces may be rotated, never moved.
+// Source and drain can't be turned in game. They face into the board (down from the top row, up from the
+// bottom row, in from a side), or towards a neighbouring pipe when there is none that way.
+export function facing(grid, r, c) {
+  const inward = r === 0 ? 2 : r === grid.length - 1 ? 0 : c === 0 ? 1 : 3;
+  const pipe = d => 'LTI'.includes(grid[r + DIRS[d][0]]?.[c + DIRS[d][1]] || '.');
+  return pipe(inward) ? inward : [0, 1, 2, 3].find(pipe) ?? inward;
+}
+
+// grid: rows of '.', 'L', 'T', 'I', 'S' (source), 'D' (drain). Pipes may be rotated, never moved.
 // Pieces the water never reaches don't matter, only the network fed by the source must be sealed.
 // Returns { status: 'solved', masks } (masks[r][c] = openings, or -1 for a piece the water doesn't use)
 //       | { status: 'invalid', message } | { status: 'none' } | { status: 'timeout' }.
@@ -32,6 +40,7 @@ export function solvePipes(grid, timeLimit = 4000) {
     const r = ((i / cols) | 0) + DIRS[d][0], c = (i % cols) + DIRS[d][1];
     return r < 0 || c < 0 || r >= rows || c >= cols || type[r * cols + c] === '.' ? -1 : r * cols + c;
   };
+  const turns = type.map((t, i) => (t === 'S' || t === 'D' ? [1 << facing(grid, (i / cols) | 0, i % cols)] : t === '.' ? [] : rotations(SHAPES[t])));
   const mask = new Int8Array(N).fill(-1), net = [];
   // Every opening must face a pipe that opens back, and no pipe of the network may open onto a closed side.
   const fits = (i, m) => {
@@ -61,7 +70,7 @@ export function solvePipes(grid, timeLimit = 4000) {
       if (!((mask[i] >> d) & 1)) continue;
       const k = nb(i, d);
       if (mask[k] >= 0) continue;
-      const o = rotations(SHAPES[type[k]]).filter(m => fits(k, m));
+      const o = turns[k].filter(m => fits(k, m));
       if (!o.length) return dead.add(key), false;
       if (!opts || o.length < opts.length) best = k, opts = o;
     }
@@ -76,7 +85,7 @@ export function solvePipes(grid, timeLimit = 4000) {
     return false;
   }
 
-  for (const m of rotations(SHAPES.S)) {
+  for (const m of turns[src]) {
     if (!fits(src, m)) continue;
     place(src, m);
     if (search()) {

@@ -71,6 +71,7 @@ check(['.S.', 'LTL', 'LLL']); // no drain: a sealed loop is enough
 assert.equal(solvePipes(['S', 'I']).status, 'none'); // straight pointing off the board leaks
 assert.equal(solvePipes(['S', 'T', 'D']).status, 'none'); // a T always leaks its third end here
 assert.equal(solvePipes(['S', 'L', 'D']).status, 'none'); // an elbow can't run straight
+assert.equal(solvePipes(['LS.', 'LID']).status, 'none'); // the source can't turn away from the pipe below it
 assert.equal(solvePipes(['L', 'D']).status, 'invalid');
 assert.equal(solvePipes(['S.S', 'III', 'D.D']).status, 'invalid');
 console.log(`all pipe checks passed in ${Date.now() - t} ms\nGreywake 1:\n${show(res.masks)}`);

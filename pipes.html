@@ -58,7 +58,7 @@
         <button id="clear">Clear</button>
       </div>
       <p class="note">The source is the pipe with the glowing orb, the drain is the open pipe end on the other side. Give each its own square next to the board.</p>
-      <p class="note">Turn every pipe the way it faces in game (click it again to turn it), then the solution shows how far to turn each one.</p>
+      <p class="note">Turn every pipe the way it faces in game (click it again to turn it), then the solution shows how far to turn each one. The source and drain are fixed, like in game.</p>
     </section>
     <section class="panel">
       <h2>2 · Pipes</h2>
@@ -80,7 +80,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { DIRS, SHAPES, turn, solvePipes } from './pipes.js';
+import { DIRS, SHAPES, turn, facing, solvePipes } from './pipes.js';
 
 const $ = s => document.querySelector(s);
 const MAX = 12, EMPTY = () => ({ t: '.', k: 0 });
@@ -401,22 +401,26 @@ function cellAt(e) {
   const c = Math.floor(p.x + cols / 2), r = Math.floor(rows / 2 - p.y);
   return r >= 0 && r < rows && c >= 0 && c < cols ? { r, c } : null;
 }
-// Source and drain face the board: down from the top row, up from the bottom row, else towards a neighbouring pipe.
-function facing(r, c) {
-  if (r === 0) return 2;
-  if (r === rows - 1) return 0;
-  return [0, 1, 2, 3].find(d => board[r + DIRS[d][0]]?.[c + DIRS[d][1]]?.t.match(/[LTI]/)) ?? 2;
+// Source and drain can't be turned in game: they always face into the board, wherever the pipes around them lie.
+function aimEnds(refresh) {
+  const grid = board.map(row => row.map(x => x.t));
+  board.forEach((row, r) => row.forEach((cell, c) => {
+    if (cell.t !== 'S' && cell.t !== 'D') return;
+    const k = facing(grid, r, c);
+    if (k !== cell.k) cell.k = k, refresh && refreshCell(r, c);
+  }));
 }
 function apply({ r, c }, dragging) {
   const cell = board[r][c], t = tool === 'X' ? '.' : tool;
   if (cell.t === t) {
-    if (dragging || t === '.') return;
+    if (dragging || !'LTI'.includes(t)) return;
     cell.k = (cell.k + 1) % 4; // clicking a pipe again turns it, like in game
   } else {
-    Object.assign(cell, { t, k: t === 'S' || t === 'D' ? facing(r, c) : 0 });
+    Object.assign(cell, { t, k: 0 });
   }
   clearSolution();
   refreshCell(r, c);
+  aimEnds(true);
   buildLabels();
 }
 function moveMarker(at) {
@@ -474,6 +478,7 @@ function resize(r, c, fill = (rr, cc) => board[rr]?.[cc] ?? EMPTY()) {
   rows = Math.min(MAX, Math.max(2, r | 0));
   cols = Math.min(MAX, Math.max(2, c | 0));
   board = Array.from({ length: rows }, (_, rr) => Array.from({ length: cols }, (_, cc) => fill(rr, cc)));
+  aimEnds(false);
   $('#rows').value = rows;
   $('#cols').value = cols;
   moveMarker(null);
